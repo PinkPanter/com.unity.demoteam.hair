@@ -96,8 +96,14 @@ namespace Unity.DemoTeam.Hair.SkinAttach
         private bool gpuResourcesAllocated = false;
 
         //Raw vertex buffers only exist once the mesh has been skinned, which happens after the first
-        //beginFrameRendering, so the first resolve legitimately finds none -- only report a repeat.
-        private bool skinBufferFetchFailedBefore = false;
+        //beginFrameRendering, and after a scene load or play mode start the renderer can take a few
+        //more frames to get there -- so only report a streak of misses, once per streak.
+        private int skinBufferFetchFailures = 0;
+        private const int skinBufferFetchFailuresToReport = 10;
+
+        //Whether the frame being resolved renders a game or scene view camera. An explicit Resolve
+        //call has no camera list and counts as one.
+        private bool frameRendersView = true;
 
         const int transformAttachmentBufferStride = 3 * sizeof(float); //float3, position
 
@@ -139,7 +145,7 @@ namespace Unity.DemoTeam.Hair.SkinAttach
 
             afterGPUResolveFenceValid = false;
 #if UNITY_2021_2_OR_NEWER
-            skinBufferFetchFailedBefore = false;
+            skinBufferFetchFailures = 0;
 
             var smr = GetComponent<SkinnedMeshRenderer>();
             if (smr != null)
@@ -599,6 +605,7 @@ namespace Unity.DemoTeam.Hair.SkinAttach
                 return;
             }
 
+            frameRendersView = true;
             ResolveSubjects();
         }
 
@@ -917,7 +924,22 @@ namespace Unity.DemoTeam.Hair.SkinAttach
             if (!ExecuteSkinAttachmentResolveAutomatically)
                 return;
 
+            frameRendersView = RendersView(cameras);
             ResolveSubjects();
+        }
+
+        static bool RendersView(Camera[] cameras)
+        {
+            if (cameras == null)
+                return false;
+
+            foreach (var camera in cameras)
+            {
+                if (camera != null && (camera.cameraType == CameraType.Game || camera.cameraType == CameraType.SceneView))
+                    return true;
+            }
+
+            return false;
         }
 
         bool CreateGPUResources()
@@ -1100,18 +1122,29 @@ namespace Unity.DemoTeam.Hair.SkinAttach
 
             if (skinPositionsBuffer == null || skinNormalsBuffer == null || skinTangentsBuffer == null)
             {
-                //Don't issue an error if the skinnedmeshrenderer was not visible
-                if (skinBufferFetchFailedBefore && (smr == null || smr.isVisible || smr.updateWhenOffscreen))
+                //Only a frame that renders a game or scene view skins the mesh. Probe, preview and
+                //build-time frames (a player build opens the scene in the editor) render none, so a
+                //missing buffer there says nothing about the setup.
+                if (!frameRendersView)
+                    return;
+
+                //Nothing skinned a skinnedmeshrenderer that was not visible, so its miss doesn't count
+                if (smr != null && !smr.isVisible && !smr.updateWhenOffscreen)
                 {
-                    Debug.LogError(
-                        "SkinAttachmentTarget unable to fetch vertex attribute buffers, unable to drive attachments");
+                    skinBufferFetchFailures = 0;
+                    return;
                 }
 
-                skinBufferFetchFailedBefore = true;
+                if (++skinBufferFetchFailures == skinBufferFetchFailuresToReport)
+                {
+                    Debug.LogError(
+                        "SkinAttachmentTarget unable to fetch vertex attribute buffers, unable to drive attachments", this);
+                }
+
                 return;
             }
 
-            skinBufferFetchFailedBefore = false;
+            skinBufferFetchFailures = 0;
 
             int[] skinPositionStrideOffset =
             {
