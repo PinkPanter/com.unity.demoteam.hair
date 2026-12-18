@@ -5,6 +5,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [0.19.0-preview.3] - 2026-12-18
+
+### Fixed
+
+- Fixed skin attachment in player builds on Unity 6.4 and later. `MeshInstanceBehaviour` recognized a runtime mesh instance by a negative object id, which `EntityId` no longer guarantees, so it destroyed its own instance and threw `ArgumentNullException` in `Object.Instantiate`, followed by a `NullReferenceException` in `HairSim.PushSolverRoots` every frame.
+- Fixed false "SkinAttachmentTarget unable to fetch vertex attribute buffers" errors. Frames that render no game or scene view camera, such as probe rendering and the scene load during a player build, no longer count, and the error is reported once after 10 consecutive misses instead of on the second.
+
 ## [0.19.0-preview.2] - 2026-11-11
 
 ### Added
