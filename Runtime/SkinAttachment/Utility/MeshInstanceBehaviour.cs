@@ -24,12 +24,30 @@ namespace Unity.DemoTeam.Hair.SkinAttach
 		protected virtual void OnMeshInstanceCreated() { }
 		protected virtual void OnMeshInstanceDeleted() { }
 
-		static bool IsMeshInstance(Mesh mesh)
+		bool IsMeshInstance(Mesh mesh)
 		{
+			// Our own clone counts as an instance whatever the platform says about its id.
+			// Missing it here makes EnsureMeshInstance destroy the clone and then try to
+			// instantiate the destroyed mesh.
+			if (meshInstance != null && mesh == meshInstance)
+				return true;
+
 #if UNITY_EDITOR
 			return (EditorUtility.IsPersistent(mesh) == false);
 #else
+			// A player never loads an object flagged DontSaveInBuild from build data, so the
+			// flag marks a runtime object. EnsureMeshInstanceAux sets it on every clone.
+			if ((mesh.hideFlags & HideFlags.DontSaveInBuild) != 0)
+				return true;
+
+	#if UNITY_6000_4_OR_NEWER
+			// From 6.4 on the id is an EntityId with an unspecified bit layout: a runtime
+			// object no longer gets a negative id, so the sign test reports every mesh as
+			// persistent.
+			return false;
+	#else
 			return (ObjectId.Of(mesh) < 0);
+	#endif
 #endif
 		}
 
